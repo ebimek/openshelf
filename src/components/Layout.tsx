@@ -16,12 +16,37 @@ export function Layout() {
   const { session, role, isStaff, signOut } = useAuth()
   const [open, setOpen] = useState(false)
   const nav = [
-    { to: '/', label: 'Overview', icon: LayoutDashboard, show: true },
-    { to: '/catalog', label: 'Book Catalog', icon: BookOpen, show: true },
-    { to: '/readers', label: 'Readers', icon: Users, show: isStaff },
-    { to: '/loans', label: isStaff ? 'Loans' : 'My loans', icon: Repeat, show: true },
-    { to: '/reports', label: 'Reports', icon: BarChart3, show: isStaff },
-  ].filter((n) => n.show)
+  {
+    to: '/',
+    label: isStaff ? 'Overview' : 'My Dashboard',
+    icon: LayoutDashboard,
+    show: true,
+  },
+  {
+    to: '/catalog',
+    label: isStaff ? 'Book Catalog' : 'Browse Books',
+    icon: BookOpen,
+    show: true,
+  },
+  {
+    to: '/readers',
+    label: 'Readers',
+    icon: Users,
+    show: isStaff,
+  },
+  {
+    to: '/loans',
+    label: isStaff ? 'Loans' : 'My Books',
+    icon: Repeat,
+    show: true,
+  },
+  {
+    to: '/reports',
+    label: 'Reports',
+    icon: BarChart3,
+    show: isStaff,
+  },
+].filter((n) => n.show)
 
   const sidebar = (
     <div className="flex h-full flex-col bg-shelf px-4 py-5 text-white">
