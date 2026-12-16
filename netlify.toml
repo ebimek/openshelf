@@ -1,0 +1,9 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Client-side routing: serve the SPA for every nested route
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
