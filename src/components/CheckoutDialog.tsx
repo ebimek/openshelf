@@ -54,7 +54,14 @@ export function CheckoutDialog({ open, onClose, onDone, bookId, readerId }: Prop
 
   return (
     <Modal open={open} onClose={onClose} title="Check out a book" wide
-      footer={<><Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" form="checkout-form" loading={busy} disabled={!books}>Check out</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button><Button
+  type="submit"
+  form="checkout-form"
+  loading={busy}
+  disabled={!books || !readers || busy}
+>
+  Check out
+</Button></>}>
       {loadError ? <ErrorState error={loadError} /> : !books || !readers ? <Spinner /> : (
         <form id="checkout-form" onSubmit={submit} className="space-y-5">
           {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
