@@ -1,4 +1,10 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { db } from './supabase'
 import { resetSpec } from './introspect'
@@ -18,8 +24,9 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null)
 
 /**
- * The role comes from the database (rpc current_app_role / is_staff), never from client input.
- * The UI only uses it to show or hide controls; RLS and the RPC functions enforce access.
+ * Roles are verified through database RPCs.
+ * Client-side role information controls the UI only.
+ * RLS and database RPCs remain responsible for enforcing permissions.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -29,37 +36,120 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [roleError, setRoleError] = useState<string | null>(null)
 
   useEffect(() => {
-    db().auth.getSession().then(({ data }) => {
+    let mounted = true
+
+    const { data: subscription } = db().auth.onAuthStateChange(
+      (_event, nextSession) => {
+        if (!mounted) return
+
+        setSession(nextSession)
+        resetSpec()
+
+        if (!nextSession) {
+          setRole(null)
+          setStaff(false)
+          setRoleError(null)
+          setLoading(false)
+        }
+      },
+    )
+
+    db().auth.getSession().then(({ data, error }) => {
+      if (!mounted) return
+
+      if (error) {
+        setRoleError(error.message)
+        setSession(null)
+        setLoading(false)
+        return
+      }
+
       setSession(data.session)
-      if (!data.session) setLoading(false)
-    })
-    const { data: sub } = db().auth.onAuthStateChange((_event, s) => {
-      setSession(s)
-      resetSpec()
-      if (!s) {
+
+      if (!data.session) {
         setRole(null)
         setStaff(false)
+        setRoleError(null)
         setLoading(false)
       }
+    }).catch((error: unknown) => {
+      if (!mounted) return
+
+      setRoleError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to restore your session.',
+      )
+      setLoading(false)
     })
-    return () => sub.subscription.unsubscribe()
+
+    return () => {
+      mounted = false
+      subscription.subscription.unsubscribe()
+    }
   }, [])
 
   const userId = session?.user.id
+
   useEffect(() => {
     if (!userId) return
+
     let cancelled = false
+
     setLoading(true)
-    ;(async () => {
-      // Role is read only through the confirmed helper functions; no profiles columns are assumed.
-      const [roleRes, staffRes] = await Promise.all([db().rpc('current_app_role'), db().rpc('is_staff')])
-      if (cancelled) return
-      const r = typeof roleRes.data === 'string' ? roleRes.data : null
-      setRole(r)
-      setStaff(staffRes.data === true || (r !== null && (STAFF_ROLES as readonly string[]).includes(r)))
-      setRoleError(roleRes.error && staffRes.error ? roleRes.error.message : null)
-      setLoading(false)
-    })()
+    setRole(null)
+    setStaff(false)
+    setRoleError(null)
+
+    async function loadRole() {
+      try {
+        const [roleRes, staffRes] = await Promise.all([
+          db().rpc('current_app_role'),
+          db().rpc('is_staff'),
+        ])
+
+        if (cancelled) return
+
+        if (roleRes.error || staffRes.error) {
+          setRole(null)
+          setStaff(false)
+          setRoleError(
+            roleRes.error?.message ??
+              staffRes.error?.message ??
+              'Unable to verify account permissions.',
+          )
+          return
+        }
+
+        const currentRole =
+          typeof roleRes.data === 'string'
+            ? roleRes.data
+            : null
+
+        setRole(currentRole)
+
+        setStaff(
+          staffRes.data === true ||
+            (currentRole !== null &&
+              (STAFF_ROLES as readonly string[]).includes(currentRole)),
+        )
+      } catch (error) {
+        if (cancelled) return
+
+        setRole(null)
+        setStaff(false)
+        setRoleError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to verify account permissions.',
+        )
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    void loadRole()
+
     return () => {
       cancelled = true
     }
@@ -72,19 +162,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isStaff: staff,
     isAdmin: role === 'admin',
     roleError,
+
     signIn: async (email, password) => {
-      const { error } = await db().auth.signInWithPassword({ email, password })
+      const { error } = await db().auth.signInWithPassword({
+        email,
+        password,
+      })
+
       if (error) throw error
     },
+
     signOut: async () => {
-      await db().auth.signOut()
+      const { error } = await db().auth.signOut()
+
+      if (error) throw error
     },
   }
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  )
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider')
-  return ctx
+  const context = useContext(AuthContext)
+
+  if (!context) {
+    throw new Error('useAuth must be used inside AuthProvider')
+  }
+
+  return context
 }
